@@ -1,0 +1,305 @@
+@page "/demodata"
+@using DbUltra.Services
+@inject SchemaService Schema
+@inject DbSelection Selection
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>デモデータ生成</PageTitle>
+
+<h1>デモデータ生成</h1>
+<p class="text-muted">
+    @if (hasBooksTable)
+    {
+        <text>CSVを読み込んでプレビューし、確認のうえでDB（<strong>@Schema.CurrentDatabase</strong>）に登録します。</text>
+    }
+    else
+    {
+        <text>デモデータを生成してプレビューし、確認のうえでDB（<strong>@Schema.CurrentDatabase</strong>）に登録します。</text>
+    }
+</p>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+}
+else if (tableNames is null)
+{
+    <p>読み込み中...</p>
+}
+else
+{
+    @if (mode == Mode.Generate)
+    {
+        <div class="row g-2 align-items-end mb-3" style="max-width:560px">
+            <div class="col">
+                <label class="form-label">テーブル</label>
+                <select class="form-select" value="@selected" @onchange="OnTableChanged">
+                    <option value="">-- 選択してください --</option>
+                    @foreach (var name in tableNames)
+                    {
+                        <option value="@name">@name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-auto">
+                <label class="form-label">件数</label>
+                <input type="number" class="form-control" min="1" max="100" @bind="count" style="width:100px" />
+            </div>
+            <div class="col-auto">
+                <button class="btn btn-primary" @onclick="GeneratePreview"
+                        disabled="@(string.IsNullOrEmpty(selected) || busy)">
+                    プレビュー生成
+                </button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="mb-3" style="max-width:720px">
+            <label class="form-label">テーブル</label>
+            <input type="text" class="form-control mb-2" value="@SchemaService.BooksTable" disabled />
+
+            <label class="form-label" for="csv-path">CSVのパス</label>
+            <div class="input-group">
+                <input id="csv-path" type="text" class="form-control" @bind="csvPath"
+                       placeholder="例：/home/suzuk/books.csv または C:\Users\...\books.csv" />
+                <button class="btn btn-primary" @onclick="ReadCsvPreview"
+                        disabled="@(string.IsNullOrWhiteSpace(csvPath) || busy)">
+                    CSVを読み込んでプレビュー
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (genError is not null)
+    {
+        <div class="alert alert-danger" role="alert">@genError</div>
+    }
+
+    @if (insertResult is not null)
+    {
+        <div class="alert alert-success" role="alert">
+            @insertedTable に @insertResult.InsertedRows.Rows.Count 件を登録しました。
+            件数：登録前 <strong>@insertResult.CountBefore</strong> 件 → 登録後 <strong>@insertResult.CountAfter</strong> 件
+        </div>
+
+        <h2 class="h5">登録されたデータ</h2>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered table-striped align-middle">
+                <thead class="table-light">
+                    <tr>
+                        @foreach (var col in insertResult.InsertedRows.Columns)
+                        {
+                            <th>@col</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in insertResult.InsertedRows.Rows)
+                    {
+                        <tr>
+                            @foreach (var cell in row)
+                            {
+                                <td>@FormatCell(cell)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (preview is not null)
+    {
+        <div class="alert alert-warning py-2">
+            下のデータはまだ <strong>DBに登録されていません</strong>。内容を確認して「この内容で登録」を押してください。
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered table-striped align-middle">
+                <thead class="table-light">
+                    <tr>
+                        @foreach (var col in preview.Columns)
+                        {
+                            <th>@col</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in preview.Rows)
+                    {
+                        <tr>
+                            @foreach (var cell in row)
+                            {
+                                <td>@FormatCell(cell)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <button class="btn btn-success" @onclick="ConfirmAndInsert" disabled="@busy">
+            @(previewSource == Mode.Csv ? "この内容で登録（SqlBulkCopy）" : "この内容で登録（INSERT）")
+        </button>
+    }
+}
+
+@code {
+    // 登録のしかた：デモデータを作る／CSVから読む
+    private enum Mode { Generate, Csv }
+
+    private List<string>? tableNames;
+    private bool hasBooksTable;
+    private Mode mode = Mode.Generate;
+    private string selected = "";
+    private int count = 5;
+    private string csvPath = "";
+
+    private DemoData? preview;
+    private Mode previewSource;        // プレビューをどちらで作ったか（登録の処理を分けるため）
+    private string previewTable = "";  // プレビューの登録先テーブル
+
+    private string? loadError;
+    private string? genError;
+    private DemoInsertResult? insertResult;
+    private string insertedTable = "";
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Selection.Changed += OnDatabaseChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        tableNames = null;
+        loadError = null;
+        ClearResults();
+        selected = "";
+        try
+        {
+            tableNames = await Schema.GetTableNamesAsync();
+            hasBooksTable = tableNames.Contains(SchemaService.BooksTable);
+            // 本テーブルがあるDB（LibraryDB）は「CSVから読む」だけ、ないDB（ShoppingDB）は「デモデータを作る」だけ
+            mode = hasBooksTable ? Mode.Csv : Mode.Generate;
+        }
+        catch (Exception ex)
+        {
+            loadError = ex.Message;
+        }
+    }
+
+    private void OnDatabaseChanged()
+    {
+        InvokeAsync(ReloadAsync);
+    }
+
+    // DBが切り替わったときに、読み直して画面を描き直す
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    public void Dispose() => Selection.Changed -= OnDatabaseChanged;
+
+    private void ClearResults()
+    {
+        preview = null;
+        genError = null;
+        insertResult = null;
+    }
+
+    private void OnTableChanged(ChangeEventArgs e)
+    {
+        selected = e.Value?.ToString() ?? "";
+        ClearResults();
+    }
+
+    private async Task GeneratePreview()
+    {
+        ClearResults();
+        if (string.IsNullOrEmpty(selected)) return;
+
+        busy = true;
+        try
+        {
+            preview = await Schema.GenerateDemoDataAsync(selected, count);
+            previewSource = Mode.Generate;
+            previewTable = selected;
+        }
+        catch (Exception ex)
+        {
+            genError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ReadCsvPreview()
+    {
+        ClearResults();
+        busy = true;
+        try
+        {
+            // 1行でもおかしな行があればエラーになり、プレビューは出ない（＝登録できない）
+            preview = await Schema.ReadBooksCsvAsync(csvPath);
+            previewSource = Mode.Csv;
+            previewTable = SchemaService.BooksTable;
+        }
+        catch (Exception ex)
+        {
+            genError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ConfirmAndInsert()
+    {
+        if (preview is null) return;
+
+        // 確認ダイアログ表示
+        var ok = await JS.InvokeAsync<bool>("confirm",
+            $"{previewTable} に {preview.Rows.Count} 件を登録します。よろしいですか？");
+        if (!ok) return;
+
+        busy = true;
+        try
+        {
+            // デモデータは1行ずつINSERT、CSVはSqlBulkCopyで一括登録
+            if (previewSource == Mode.Csv)
+            {
+                insertResult = await Schema.BulkInsertBooksAsync(preview);
+            }
+            else
+            {
+                insertResult = await Schema.InsertDemoDataAsync(previewTable, preview.Columns, preview.Rows);
+            }
+            insertedTable = previewTable;
+            preview = null;
+        }
+        catch (Exception ex)
+        {
+            genError = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static string FormatCell(object? value) => value switch
+    {
+        null => "",
+        DateTime dt => dt.ToString("yyyy-MM-dd HH:mm:ss"),
+        _ => value.ToString() ?? ""
+    };
+}

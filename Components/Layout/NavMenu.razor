@@ -1,0 +1,56 @@
+﻿@using DbUltra.Services
+@inject DbSelection Selection
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">DbUltra</a>
+    </div>
+</div>
+
+@* スマホ用 *@
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+@* スマホ用：onclick の部分 *@
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    <nav class="flex-column">
+        @* スマホ用：onclick の部分 *@
+        <div class="px-3 pt-3 pb-2" onclick="event.stopPropagation()">
+            <label class="form-label small text-white-50 mb-1" for="db-select">データベース</label>
+            <select id="db-select" class="form-select form-select-sm" value="@Selection.Current" @onchange="OnDatabaseChanged">
+                @foreach (var name in Selection.Available)
+                {
+                    <option value="@name">@name</option>
+                }
+            </select>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="tablespec">
+                テーブル定義
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="er">
+                ER図
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="demodata">
+                デモデータ生成
+            </NavLink>
+        </div>
+    </nav>
+</div>
+
+@code {
+    private void OnDatabaseChanged(ChangeEventArgs e)
+    {
+        var name = e.Value?.ToString();
+        if (!string.IsNullOrEmpty(name))
+        {
+            Selection.Select(name); // DbSelectionクラスのSelectメソッド呼び出し
+        }
+    }
+}

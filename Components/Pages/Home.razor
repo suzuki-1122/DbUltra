@@ -1,0 +1,19 @@
+@page "/"
+
+<PageTitle>DbUltra</PageTitle>
+
+<h1>ようこそ DbUltra へ！</h1>
+<p class="lead">使いたい機能をクリックしてください。</p>
+
+@* スマホ用：col-12 の部分（幅が狭いとボタンを1列に並べる。col-sm-6・col-lg-4 は広い画面用） *@
+<div class="row g-3 mt-2">
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a class="btn btn-outline-primary w-100 py-3" href="tablespec">テーブル定義</a>
+    </div>
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a class="btn btn-outline-primary w-100 py-3" href="er">ER図</a>
+    </div>
+    <div class="col-12 col-sm-6 col-lg-4">
+        <a class="btn btn-outline-primary w-100 py-3" href="demodata">デモデータ生成</a>
+    </div>
+</div>

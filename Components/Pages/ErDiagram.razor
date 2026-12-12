@@ -1,0 +1,73 @@
+@page "/er"
+@using DbUltra.Services
+@inject SchemaService Schema
+@inject DbSelection Selection
+@implements IDisposable
+@inject IJSRuntime JS
+
+<PageTitle>ER図</PageTitle>
+
+<h1>ER図</h1>
+<p class="text-muted">DB（<strong>@Schema.CurrentDatabase</strong>）内のテーブルとFK関係を図示します。</p>
+
+@if (error is not null)
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+else
+{
+    <div id="er-container" class="border rounded p-3 bg-white">
+        <span class="text-muted">描画中...</span>
+    </div>
+}
+
+@code {
+    private string? definition;
+    private string? error;
+    private bool rendered;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Selection.Changed += OnDatabaseChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        definition = null;
+        error = null;
+        rendered = false;   // 新しい定義で描き直す
+        try
+        {
+            definition = await Schema.GenerateErDiagramAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private void OnDatabaseChanged()
+    {
+        InvokeAsync(ReloadAsync);
+    }
+
+    // DBが切り替わったときに、読み直して画面を描き直す
+    private async Task ReloadAsync()
+    {
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    public void Dispose() => Selection.Changed -= OnDatabaseChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // 図の描画はブラウザ側（JS）。定義ができていて未描画なら一度だけ描く。
+        if (!rendered && definition is not null)
+        {
+            rendered = true;
+            await JS.InvokeVoidAsync("dbultraMermaid.render", "er-container", definition);
+        }
+    }
+}
