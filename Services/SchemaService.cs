@@ -115,6 +115,7 @@ ORDER BY t.name, c.column_id, ck.name;";
         await using var conn = new SqlConnection(ConnectionString);
         await conn.OpenAsync();
         await using var cmd = new SqlCommand(TablesSql, conn);
+        // TablesSql の結果を1行ずつ読む（{ } を抜けると reader が自動で閉じる。次の SQL を同じ接続で流すため）
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
@@ -168,7 +169,7 @@ ORDER BY t.name, c.column_id, ck.name;";
             }
         }
 
-        // CHECK制約（1つのカラムだけを見るもの）をカラムごとに追加する。外側のカッコは外す
+        // CHECK制約を読んで、そのカラムの CheckConstraints に足す
         await using (var checkCmd = new SqlCommand(CheckConstraintsSql, conn))
         await using (var r = await checkCmd.ExecuteReaderAsync())
         {
@@ -593,6 +594,7 @@ ORDER BY c.column_id;";
                     return faker.Random.Int(1, 3);   // 1＝保留、2＝発送済み、3＝キャンセル
                 if (name.Contains("stock") || name.Contains("qty") || name.Contains("quantity"))
                     return faker.Random.Int(0, 100);
+                // 上のどれにも当たらない整数のカラム用（現在の仕様では使われない）
                 return faker.Random.Int(1, 1000);
 
             case "decimal":

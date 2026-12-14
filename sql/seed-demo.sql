@@ -1,5 +1,5 @@
 -- DbUltra 練習用サンプルDB & テーブル作成スクリプト
--- 実行: docker cp 後に sqlcmd -i で流す（手順は会話参照）
+-- 実行: docker cp 後に sqlcmd -i で流す
 -- テーブル・カラムの論理名は logical-names.sql に分けてある。このスクリプトのあとに続けて流す
 
 IF DB_ID(N'ShoppingDB') IS NULL
@@ -37,7 +37,7 @@ GO
 CREATE TABLE dbo.Orders (
     OrderId     INT          IDENTITY(1,1) NOT NULL,
     CustomerId  INT          NOT NULL,
-    OrderDate   DATE         NOT NULL,
+    OrderDate   DATETIME2    NOT NULL,
     Status      INT          NOT NULL CONSTRAINT DF_Orders_Status DEFAULT 1,  -- 1＝保留、2＝発送済み、3＝キャンセル
                                          CONSTRAINT CK_Orders_Status CHECK (Status BETWEEN 1 AND 3),
     CONSTRAINT PK_Orders PRIMARY KEY (OrderId),

@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 
 # Claude Code の手元用の設定
 .claude/
+
+# 手元用の資料
+docs/
